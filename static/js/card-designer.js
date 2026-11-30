@@ -643,10 +643,10 @@
         ctx.font = "bold 26px sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "middle";
-        ctx.fillText("🎨 請於右側面板上傳卡片風格底圖", cw / 2, ch / 2 - 40);
+        ctx.fillText(I18nAuto.text("🎨 請於右側面板上傳卡片風格底圖"), cw / 2, ch / 2 - 40);
         ctx.font = "20px sans-serif";
         ctx.fillStyle = "#64748b";
-        ctx.fillText(`(當前卡片分數：${card.score >= 0 ? "+" : ""}${card.score} 分)`, cw / 2, ch / 2);
+        ctx.fillText(I18nAuto.text(`(當前卡片分數：${card.score >= 0 ? "+" : ""}${card.score} 分)`), cw / 2, ch / 2);
         ctx.restore();
       }
 

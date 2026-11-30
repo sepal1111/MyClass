@@ -147,13 +147,16 @@ function openQuickNoteForStudent(targetStudentId) {
   renderScoringStudentGrid();
 
   const student = AppState.students.find(s => s.id === targetStudentId);
-  const studentName = student ? `${student.student_number}號 ${getStudentDisplayName(student)}` : '';
+  const isEn = window.I18n && window.I18n.getLanguage() === 'en';
+  const studentName = student ? `${isEn ? `No. ${student.student_number}` : `${student.student_number}號`} ${getStudentDisplayName(student)}` : '';
   const avatarHtml = student ? `<span style="width: 28px; height: 28px; border-radius: 50%; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px;">${getStudentAvatarImgHtml(student)}</span>` : '';
 
   const dateInput = document.getElementById('quick-note-date');
   dateInput.value = getTaiwanTodayDateStr();
 
-  document.getElementById('quick-note-modal-title').innerHTML = `📝 ${avatarHtml}【${studentName}】特殊表現紀錄`;
+  document.getElementById('quick-note-modal-title').innerHTML = isEn
+    ? `📝 ${avatarHtml}${studentName} – Performance Notes`
+    : `📝 ${avatarHtml}【${studentName}】特殊表現紀錄`;
   document.getElementById('quick-note-text').value = '';
   renderNotePhraseChips('quick-note-phrase-chips', 'quick-note-text');
   resetNoteMedia(QUICK_NOTE_MEDIA_INPUT_IDS);

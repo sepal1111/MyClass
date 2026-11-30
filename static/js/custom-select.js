@@ -170,7 +170,7 @@
     shadowAccessor(select, 'value', syncFromSelect);
     shadowAccessor(select, 'selectedIndex', syncFromSelect);
     // 涵蓋既有程式碼常見的「select.innerHTML = ''; 再逐一 appendChild(option)」動態重建 options 的用法。
-    new MutationObserver(syncFromSelect).observe(select, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] });
+    new MutationObserver(syncFromSelect).observe(select, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['disabled'] });
 
     syncFromSelect();
   }

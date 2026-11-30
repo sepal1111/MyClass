@@ -671,7 +671,7 @@ async function doAutoSavePaperQuizRecords() {
 
   try {
     await API.post(`/api/paper-quizzes/${quizId}/batch-save`, { records });
-    const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const nowStr = new Date().toLocaleTimeString(window.I18n && window.I18n.getLanguage() === 'en' ? 'en-US' : [], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     setPaperQuizAutoSaveStatus('saved', `已自動儲存 (${nowStr})`);
   } catch (err) {
     console.error('Paper quiz auto-save failed:', err);

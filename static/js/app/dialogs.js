@@ -385,7 +385,7 @@ function openQrFullscreenTab(imgSrc, urlText) {
     alert('請允許瀏覽器開啟彈出視窗，才能放大顯示 QR Code');
     return;
   }
-  win.document.title = '學生連線 QR Code';
+  win.document.title = window.I18nAuto ? window.I18nAuto.text('學生連線 QR Code') : '學生連線 QR Code';
   const style = win.document.createElement('style');
   style.textContent = `
     html, body { margin: 0; height: 100%; background: #0f172a; }
@@ -404,7 +404,7 @@ function openQrFullscreenTab(imgSrc, urlText) {
   const closeBtn = win.document.createElement('button');
   closeBtn.className = 'btn-close';
   closeBtn.textContent = '✕';
-  closeBtn.title = '關閉';
+  closeBtn.title = window.I18nAuto ? window.I18nAuto.text('關閉') : '關閉';
   closeBtn.addEventListener('click', () => win.close());
 
   const img = win.document.createElement('img');
@@ -418,14 +418,14 @@ function openQrFullscreenTab(imgSrc, urlText) {
   btnRow.className = 'btn-row';
 
   const fsBtn = win.document.createElement('button');
-  fsBtn.textContent = '🖥️ 進入全螢幕';
+  fsBtn.textContent = window.I18nAuto ? window.I18nAuto.text('🖥️ 進入全螢幕') : '🖥️ 進入全螢幕';
   fsBtn.addEventListener('click', () => {
     const el = win.document.documentElement;
     if (el.requestFullscreen) el.requestFullscreen().catch(() => {});
   });
 
   const closeBtn2 = win.document.createElement('button');
-  closeBtn2.textContent = '✕ 關閉視窗';
+  closeBtn2.textContent = window.I18nAuto ? window.I18nAuto.text('✕ 關閉視窗') : '✕ 關閉視窗';
   closeBtn2.addEventListener('click', () => win.close());
 
   btnRow.appendChild(fsBtn);

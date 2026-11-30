@@ -452,7 +452,7 @@
 
       ctx.fillStyle = '#94a3b8';
       ctx.font = 'bold 16px sans-serif';
-      ctx.fillText(this.currentSession?.title || '課堂文字雲', 20, 32);
+      ctx.fillText(this.currentSession?.title || I18nAuto.text('課堂文字雲'), 20, 32);
 
       this.spiralWords.forEach(w => {
         ctx.fillStyle = w.color;

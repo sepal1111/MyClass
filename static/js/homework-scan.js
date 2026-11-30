@@ -749,6 +749,7 @@
     const win = window.open('', '_blank');
     if (!win) return toast('瀏覽器擋住了預覽視窗，請允許此網站的彈出視窗後再按一次', 'error');
     win.document.write('<p style="font-family:sans-serif">產生標籤中…</p>');
+    if (window.I18nAuto) window.I18nAuto.translateTree(win.document);
     let data;
     try {
       data = await API.get(api(`/labels?kind=${kind}&student_ids=${val('hw-stu')}&item_ids=${val('hw-itm')}&copies=${copies}`));
@@ -795,9 +796,10 @@
         <button class="bar-btn" onclick="print()">🖨️ 列印標籤</button>
       </div>
       <div class="page-container">
-        ${pages.map((p) => `<div class="page">${p.map(cell).join('')}</div>`).join('')}
+        ${pages.map((p) => `<div class="page" translate="no">${p.map(cell).join('')}</div>`).join('')}
       </div></body></html>`);
     win.document.close();
+    if (window.I18nAuto) window.I18nAuto.translateTree(win.document);
     if (data.skipped.length) toast(`這些學生沒有借書證條碼，已略過：${data.skipped.join('、')}`, 'error');
   }
 

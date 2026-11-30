@@ -879,6 +879,26 @@
       'btn_qr_code': '📱 Mobile Scoring QR',
       'btn_guide': '📖 User Guide',
       'btn_header_menu': '☰ More',
+      'filecollect_title': '📁 File Collection',
+      'filecollect_subtitle': 'Create topics for students to upload media and files, preview them live, and close uploads with one click',
+      'filecollect_btn_create': '➕ New Topic',
+      'filecollect_stat_topics': '📁 Open topics',
+      'filecollect_stat_files': '📦 Files received',
+      'filecollect_stat_students': '👥 Students submitted',
+      'filecollect_empty_hint': 'No collection topics yet. Click “➕ New Topic” above to start collecting student files!',
+      'filecollect_status_open': '🟢 Open for uploads',
+      'filecollect_status_closed': '🔒 Uploads closed',
+      'filecollect_btn_view_files': '👀 View files',
+      'filecollect_btn_edit': '✏️ Edit topic',
+      'filecollect_btn_delete': '🗑️ Delete topic',
+      'filecollect_btn_download_zip': '📦 Download ZIP',
+      'filecollect_modal_create_title': '➕ New Collection Topic',
+      'filecollect_modal_edit_title': '✏️ Edit Collection Topic',
+      'filecollect_name_label': 'Topic name: *',
+      'filecollect_desc_label': 'Description or instructions:',
+      'filecollect_ext_label': 'Allowed file types (optional, comma-separated, e.g. mp4, mp3, png; empty = any):',
+      'filecollect_allow_label': 'Open for student uploads now',
+      'paper_quiz_stat_makeup': 'Makeup in progress',
       'btn_logout': '🚪 Sign Out',
       'lang_switch_btn': '🌐 EN / 繁中',
       'lang_switch_title': 'Switch Language / 切換語系',
@@ -1765,7 +1785,7 @@
   function setLanguage(lang) {
     if (!['zh-TW', 'en'].includes(lang)) return;
     currentLang = lang;
-    localStorage.setItem('teachsys_lang', lang);
+    localStorage.setItem('app_lang', lang); // 與讀取、手機版、操作說明使用同一個鍵
     document.documentElement.lang = lang === 'en' ? 'en-US' : 'zh-TW';
     updateDOMTranslations();
     dispatchLanguageChanged(lang);
@@ -2228,6 +2248,11 @@
       languageChangedInFlight = false;
     }
   }
+
+  // 其他視窗（例如操作說明、主畫面）切換語系時同步
+  window.addEventListener('storage', (e) => {
+    if (e.key === 'app_lang' && e.newValue && e.newValue !== currentLang) setLanguage(e.newValue);
+  });
 
   // Auto initialize when DOM is ready
   document.addEventListener('DOMContentLoaded', () => {
