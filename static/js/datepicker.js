@@ -46,7 +46,7 @@
       z-index: 1000000 !important;
       background: #1e293b !important;
       background: var(--card-bg, #1e293b) !important;
-      border: 1.5px solid rgba(255, 255, 255, 0.18) !important;
+      border: 1.5px solid rgba(148, 163, 184, 0.35) !important;
       border-radius: 14px !important;
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255,255,255,0.1) !important;
       backdrop-filter: blur(20px) !important;
@@ -72,7 +72,7 @@
       justify-content: space-between !important;
       margin-bottom: 12px !important;
       padding-bottom: 8px !important;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.3) !important;
     }
 
     .cdp-title {
@@ -83,10 +83,16 @@
       letter-spacing: 0.5px !important;
     }
 
+    .cdp-nav-group {
+      display: flex !important;
+      gap: 4px !important;
+    }
+
     .cdp-nav-btn {
-      background: rgba(255, 255, 255, 0.08) !important;
-      border: 1px solid rgba(255, 255, 255, 0.15) !important;
+      background: rgba(148, 163, 184, 0.14) !important;
+      border: 1px solid rgba(148, 163, 184, 0.4) !important;
       color: #ffffff !important;
+      color: var(--text-main, #ffffff) !important;
       width: 30px !important;
       height: 30px !important;
       border-radius: 8px !important;
@@ -179,7 +185,7 @@
       justify-content: space-between !important;
       margin-top: 10px !important;
       padding-top: 8px !important;
-      border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+      border-top: 1px solid rgba(148, 163, 184, 0.3) !important;
     }
 
     .cdp-action-btn {
@@ -196,7 +202,7 @@
     }
 
     .cdp-action-btn:hover {
-      background: rgba(255, 255, 255, 0.1) !important;
+      background: rgba(148, 163, 184, 0.18) !important;
       color: #ffffff !important;
       color: var(--text-main, #ffffff) !important;
     }
@@ -216,7 +222,7 @@
       gap: 8px !important;
       margin-top: 10px !important;
       padding-top: 10px !important;
-      border-top: 1px solid rgba(255, 255, 255, 0.12) !important;
+      border-top: 1px solid rgba(148, 163, 184, 0.3) !important;
     }
 
     .cdp-time-label {
@@ -230,8 +236,8 @@
     .cdp-time-input {
       width: 52px !important;
       text-align: center !important;
-      background: rgba(255, 255, 255, 0.08) !important;
-      border: 1px solid rgba(255, 255, 255, 0.18) !important;
+      background: rgba(148, 163, 184, 0.14) !important;
+      border: 1px solid rgba(148, 163, 184, 0.4) !important;
       color: #ffffff !important;
       color: var(--text-main, #ffffff) !important;
       border-radius: 8px !important;
@@ -441,6 +447,54 @@
     return daysGrid;
   }
 
+  /** 標題列（« 上一年、‹ 上個月、年月、› 下個月、» 下一年），供日期選擇器與日期時間選擇器共用。 */
+  function buildHeader(viewYear, viewMonth, onNavigate) {
+    const lang = getLang();
+    const dict = DATEPICKER_I18N[lang] || DATEPICKER_I18N['zh-TW'];
+
+    const header = document.createElement('div');
+    header.className = 'cdp-header';
+
+    const makeGroup = (buttons) => {
+      const group = document.createElement('div');
+      group.className = 'cdp-nav-group';
+      buttons.forEach(([symbol, label, monthDelta]) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'cdp-nav-btn';
+        btn.textContent = symbol;
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const target = new Date(viewYear, viewMonth + monthDelta, 1);
+          onNavigate(target.getFullYear(), target.getMonth());
+        });
+        group.appendChild(btn);
+      });
+      return group;
+    };
+
+    const en = lang === 'en';
+    const title = document.createElement('div');
+    title.className = 'cdp-title';
+    // 英文月份用縮寫，避免左右各兩個按鈕時換行
+    title.textContent = en
+      ? `${dict.monthsShort[viewMonth]} ${viewYear}`
+      : `${viewYear}${dict.yearSuffix} ${dict.months[viewMonth]}`;
+
+    header.appendChild(makeGroup([
+      ['«', en ? 'Previous Year' : '上一年', -12],
+      ['‹', en ? 'Previous Month' : '上個月', -1]
+    ]));
+    header.appendChild(title);
+    header.appendChild(makeGroup([
+      ['›', en ? 'Next Month' : '下個月', 1],
+      ['»', en ? 'Next Year' : '下一年', 12]
+    ]));
+    return header;
+  }
+
   function renderCalendar(viewYear, viewMonth, selectedDateStr, onSelect) {
     const lang = getLang();
     const dict = DATEPICKER_I18N[lang] || DATEPICKER_I18N['zh-TW'];
@@ -451,32 +505,9 @@
     container.className = 'custom-datepicker-popup';
 
     // 1. Header with navigation
-    const header = document.createElement('div');
-    header.className = 'cdp-header';
-
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.className = 'cdp-nav-btn';
-    prevBtn.innerHTML = '‹';
-    prevBtn.title = lang === 'en' ? 'Previous Month' : '上個月';
-
-    const titleArea = document.createElement('div');
-    titleArea.className = 'cdp-title';
-    if (lang === 'en') {
-      titleArea.textContent = `${dict.months[viewMonth]} ${viewYear}`;
-    } else {
-      titleArea.textContent = `${viewYear}${dict.yearSuffix} ${dict.months[viewMonth]}`;
-    }
-
-    const nextBtn = document.createElement('button');
-    nextBtn.type = 'button';
-    nextBtn.className = 'cdp-nav-btn';
-    nextBtn.innerHTML = '›';
-    nextBtn.title = lang === 'en' ? 'Next Month' : '下個月';
-
-    header.appendChild(prevBtn);
-    header.appendChild(titleArea);
-    header.appendChild(nextBtn);
+    const header = buildHeader(viewYear, viewMonth, (y, m) => {
+      updatePopupCalendar(y, m, selectedDateStr, onSelect);
+    });
     container.appendChild(header);
 
     // 2. Weekday Header Row
@@ -520,29 +551,6 @@
     footer.appendChild(clearBtn);
     footer.appendChild(todayBtn);
     container.appendChild(footer);
-
-    // Navigation events
-    prevBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      let newM = viewMonth - 1;
-      let newY = viewYear;
-      if (newM < 0) {
-        newM = 11;
-        newY--;
-      }
-      updatePopupCalendar(newY, newM, selectedDateStr, onSelect);
-    });
-
-    nextBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      let newM = viewMonth + 1;
-      let newY = viewYear;
-      if (newM > 11) {
-        newM = 0;
-        newY++;
-      }
-      updatePopupCalendar(newY, newM, selectedDateStr, onSelect);
-    });
 
     return container;
   }
@@ -622,25 +630,7 @@
     const container = document.createElement('div');
     container.className = 'custom-datepicker-popup';
 
-    const header = document.createElement('div');
-    header.className = 'cdp-header';
-    const prevBtn = document.createElement('button');
-    prevBtn.type = 'button';
-    prevBtn.className = 'cdp-nav-btn';
-    prevBtn.innerHTML = '‹';
-    prevBtn.title = lang === 'en' ? 'Previous Month' : '上個月';
-    const titleArea = document.createElement('div');
-    titleArea.className = 'cdp-title';
-    titleArea.textContent =
-      lang === 'en' ? `${dict.months[state.month]} ${state.year}` : `${state.year}${dict.yearSuffix} ${dict.months[state.month]}`;
-    const nextBtn = document.createElement('button');
-    nextBtn.type = 'button';
-    nextBtn.className = 'cdp-nav-btn';
-    nextBtn.innerHTML = '›';
-    nextBtn.title = lang === 'en' ? 'Next Month' : '下個月';
-    header.appendChild(prevBtn);
-    header.appendChild(titleArea);
-    header.appendChild(nextBtn);
+    const header = buildHeader(state.year, state.month, callbacks.onNavigate);
     container.appendChild(header);
 
     const weekdaysRow = document.createElement('div');
@@ -729,21 +719,6 @@
     footer.appendChild(nowBtn);
     footer.appendChild(applyBtn);
     container.appendChild(footer);
-
-    prevBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      let newM = state.month - 1;
-      let newY = state.year;
-      if (newM < 0) { newM = 11; newY--; }
-      callbacks.onNavigate(newY, newM);
-    });
-    nextBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      let newM = state.month + 1;
-      let newY = state.year;
-      if (newM > 11) { newM = 0; newY++; }
-      callbacks.onNavigate(newY, newM);
-    });
 
     return container;
   }
