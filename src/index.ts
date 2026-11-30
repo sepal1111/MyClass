@@ -43,7 +43,8 @@ import { studentPointCardsRouter } from "./routes/studentPointCards";
 import { rewardsRouter } from "./routes/rewards";
 import { studentRewardsRouter } from "./routes/studentRewards";
 import { studentNotificationsRouter } from "./routes/studentNotifications";
-import { startUpdateChecker } from "./updateCheck";
+import { getUpdateStatus, startUpdateChecker } from "./updateCheck";
+import { startSelfUpdate, withSelfUpdate } from "./selfUpdate";
 import { teacherNotificationsRouter } from "./routes/teacherNotifications";
 import { paperQuizzesRouter } from "./routes/paperQuizzes";
 import { bulletinRouter } from "./routes/bulletin";
@@ -366,14 +367,35 @@ app.get("/mobile", (_req, res) => {
 // --- API Routers (each router self-wraps via autoCatch() at construction time,
 // in its own file, so a rejected promise in a handler reaches the error
 // middleware below instead of crashing the whole server) ---
-// 托盤程式（MyClass.exe）用來安全關閉伺服器：必須來自本機，且帶有 bin/runtime.json 內的權杖。
-app.post("/api/system/shutdown", (req, res) => {
+// 給托盤程式（MyClass.exe）呼叫的端點：必須來自本機，且帶有 bin/runtime.json 內的權杖。
+function requireTray(req: Request, res: Response, next: NextFunction): void {
   const info = readRuntimeInfo();
   const token = req.get("x-myclass-token");
   if (!isLocalRequest(req) || !info || info.pid !== process.pid || !token || token !== info.token) {
     res.status(403).json({ detail: "不允許的操作" });
     return;
   }
+  next();
+}
+// 新版本通知與「更新」選單（使用者在托盤按下同意後才會 POST）
+app.get("/api/system/tray/update", requireTray, async (req, res) => {
+  const s = withSelfUpdate(req, await getUpdateStatus());
+  const { job } = s.self_update;
+  res.json({
+    notify: s.enabled && s.has_update && s.dismissed_version !== s.latest?.version,
+    can_install: s.has_update && s.self_update.supported,
+    version: s.has_update ? (s.latest?.version ?? "") : "",
+    phase: job.phase,
+    percent: job.total ? Math.floor((job.received / job.total) * 100) : 0,
+    error: job.error ?? "",
+  });
+});
+app.post("/api/system/tray/update", requireTray, async (req, res) => {
+  const problem = await startSelfUpdate(typeof req.body?.version === "string" ? req.body.version : "");
+  res.status(problem ? 409 : 200).json({ detail: problem ?? "" });
+});
+// 安全關閉伺服器
+app.post("/api/system/shutdown", requireTray, (_req, res) => {
   res.json({ message: "伺服器即將關閉" });
   setTimeout(requestShutdown, 200);
 });
@@ -572,7 +594,7 @@ async function main() {
       lan_url: `https://${getLocalIp()}:${port}`,
       started_at: new Date().toISOString(),
     });
-    startUpdateChecker(); // 新版本偵測（只通知；開發模式與無版本號的建置不會啟動）
+    startUpdateChecker(); // 新版本偵測（開發模式與無版本號的建置不會啟動）
     if (background) {
       console.log(`[MyClass] 背景執行中：${localUrl}`);
       return;

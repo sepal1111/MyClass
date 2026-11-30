@@ -260,10 +260,11 @@ if (which === "win") {
   execFileSync(
     csc,
     [
-      "/nologo", "/target:winexe", `/out:${path.join(outDir, "MyClass.exe")}`,
+      "/nologo", "/codepage:65001", "/target:winexe", `/out:${path.join(outDir, "MyClass.exe")}`,
       `/win32icon:${path.join(rootDir, "assets", "myclass.ico")}`,
       "/r:System.Windows.Forms.dll", "/r:System.Drawing.dll", "/r:System.dll", "/r:System.Core.dll",
       path.join(rootDir, "tools", "tray", "MyClassTray.cs"),
+      path.join(rootDir, "tools", "tray", "Updater.cs"),
     ],
     { cwd: rootDir, stdio: "inherit" }
   );

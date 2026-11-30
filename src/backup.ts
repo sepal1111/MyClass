@@ -8,7 +8,7 @@
 import fs from "fs";
 import path from "path";
 import { prisma } from "./db";
-import { getBinDir, getDbPath } from "./paths";
+import { getBinDir, getBundleDir, getDbPath } from "./paths";
 
 const KEEP = 10;
 const PREFIX = "classroom_record_before_";
@@ -19,12 +19,19 @@ function backupDir(): string {
   return dir;
 }
 
-/** 目前程式的版本標記：打包版用「執行檔名稱＋大小」（任何重新建置都會改變），開發模式用 db.ts 的修改時間。 */
+/** 目前程式的版本標記：打包版用「執行檔名稱＋大小＋版本與建置時間」（一鍵更新會沿用舊檔名，不能只看檔名），開發模式用 db.ts 的修改時間。 */
 export function currentVersionToken(): string {
   try {
     if ((process as unknown as { pkg?: unknown }).pkg) {
       const st = fs.statSync(process.execPath);
-      return `${path.basename(process.execPath)}-${st.size}`;
+      let build = "";
+      try {
+        const v = JSON.parse(fs.readFileSync(path.join(getBundleDir(), "version.json"), "utf-8"));
+        build = `-${v.version}-${v.built_at}`;
+      } catch {
+        /* 沒有 version.json 就只看檔名與大小 */
+      }
+      return `${path.basename(process.execPath)}-${st.size}${build}`;
     }
     return `dev-${Math.floor(fs.statSync(path.join(__dirname, "db.ts")).mtimeMs)}`;
   } catch {

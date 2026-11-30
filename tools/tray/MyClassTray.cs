@@ -4,9 +4,10 @@
 //
 // 參數：
 //   (無)         開啟托盤；第一次啟動時自動開啟瀏覽器
-//   --autostart  開機自動啟動用：只在背景執行，不開瀏覽器
+//   --autostart  開機自動啟動、更新後重新啟動用：只在背景執行，不開瀏覽器
 //   --exit       結束執行中的托盤與伺服器（舊版安裝程式解除安裝時使用）
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -24,6 +25,17 @@ namespace MyClass
 {
     internal static class Program
     {
+        private static Mutex mutex;
+
+        /// <summary>更新後要啟動新的托盤：先放掉「只允許一個托盤」的鎖，新的才進得來。</summary>
+        public static void ReleaseMutex()
+        {
+            if (mutex == null) return;
+            mutex.ReleaseMutex();
+            mutex.Dispose();
+            mutex = null;
+        }
+
         [STAThread]
         private static int Main(string[] args)
         {
@@ -49,7 +61,7 @@ namespace MyClass
             // 每個 MyClass 資料夾只允許一個托盤；再次點兩下時只開啟瀏覽器
             bool created;
             string name = "MyClass.Tray." + Math.Abs(baseDir.ToLowerInvariant().GetHashCode());
-            Mutex mutex = new Mutex(true, name, out created);
+            mutex = new Mutex(true, name, out created);
             if (!created)
             {
                 if (!autostart)
@@ -64,7 +76,6 @@ namespace MyClass
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new TrayContext(baseDir, autostart));
-            GC.KeepAlive(mutex);
             return 0;
         }
     }
@@ -115,6 +126,46 @@ namespace MyClass
                 req.ContentLength = 0;
                 req.Timeout = 3000;
                 req.Headers["x-myclass-token"] = info.Token;
+                using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
+                {
+                    return (int)res.StatusCode == 200;
+                }
+            }
+            catch { return false; }
+        }
+
+        /// <summary>呼叫伺服器給托盤用的更新端點；失敗回傳 null。body 為 null 時用 GET。</summary>
+        public static string CallUpdate(RuntimeInfo info, string body)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://127.0.0.1:" + info.Port + "/api/system/tray/update");
+                req.Timeout = 10000;
+                req.Headers["x-myclass-token"] = info.Token;
+                if (body != null)
+                {
+                    byte[] data = Encoding.UTF8.GetBytes(body);
+                    req.Method = "POST";
+                    req.ContentType = "application/json";
+                    req.ContentLength = data.Length;
+                    using (Stream s = req.GetRequestStream()) s.Write(data, 0, data.Length);
+                }
+                using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
+                using (StreamReader r = new StreamReader(res.GetResponseStream(), Encoding.UTF8))
+                {
+                    return r.ReadToEnd();
+                }
+            }
+            catch { return null; }
+        }
+
+        /// <summary>首頁能正常回應，代表伺服器（含資料庫升級）已經啟動完成。</summary>
+        public static bool IsHealthy(RuntimeInfo info)
+        {
+            try
+            {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create("https://127.0.0.1:" + info.Port + "/");
+                req.Timeout = 5000;
                 using (HttpWebResponse res = (HttpWebResponse)req.GetResponse())
                 {
                     return (int)res.StatusCode == 200;
@@ -180,10 +231,25 @@ namespace MyClass
         private int restartCount;
         private bool gaveUp;
 
+        // 更新：背景執行緒要做的畫面操作放進 uiQueue，由 Tick（畫面執行緒）執行
+        private readonly Updater updater;
+        private readonly string selfPath = Process.GetCurrentProcess().MainModule.FileName;
+        private readonly Queue<Action> uiQueue = new Queue<Action>();
+        private readonly ToolStripMenuItem updateItem;
+        private volatile bool updating;
+        private volatile bool polling;
+        private DateTime nextPoll = DateTime.MinValue;
+        private string availableVersion = "";
+        private string notifiedVersion = "";
+        private bool canInstall;
+        private bool installing;
+        private bool balloonIsUpdate;
+
         public TrayContext(string baseDir, bool autostart)
         {
             this.baseDir = baseDir;
             this.autostart = autostart;
+            updater = new Updater(baseDir, Log);
 
             ContextMenuStrip menu = new ContextMenuStrip();
             statusItem = new ToolStripMenuItem("啟動中…");
@@ -194,6 +260,10 @@ namespace MyClass
             open.Font = new Font(open.Font, FontStyle.Bold);
             open.Click += delegate { OpenApp(); };
             menu.Items.Add(open);
+            updateItem = new ToolStripMenuItem("有新版本");
+            updateItem.Visible = false;
+            updateItem.Click += delegate { AskUpdate(); };
+            menu.Items.Add(updateItem);
             menu.Items.Add("複製學生連線網址（區網）", null, delegate { CopyLanUrl(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("開啟檔案資料夾（學生上傳的檔案）", null, delegate { OpenFolder(Path.Combine(baseDir, "bin", "uploads")); });
@@ -219,12 +289,15 @@ namespace MyClass
             tray.ContextMenuStrip = menu;
             tray.Visible = true;
             tray.DoubleClick += delegate { OpenApp(); };
+            tray.BalloonTipClicked += delegate { if (balloonIsUpdate) AskUpdate(); };
+            tray.BalloonTipClosed += delegate { balloonIsUpdate = false; };
 
             timer = new System.Windows.Forms.Timer();
             timer.Interval = 1000;
             timer.Tick += delegate { Tick(); };
 
             if (!autostart) RepointAutostart();
+            RecoverUpdate();
             StartServer();
             timer.Start();
         }
@@ -289,23 +362,10 @@ namespace MyClass
                 return;
             }
 
-            ProcessStartInfo psi = new ProcessStartInfo(exe, "--background");
-            psi.WorkingDirectory = baseDir;
-            psi.UseShellExecute = false;
-            psi.CreateNoWindow = true;
-            psi.RedirectStandardOutput = true;
-            psi.RedirectStandardError = true;
-            psi.StandardOutputEncoding = Encoding.UTF8;
-            psi.StandardErrorEncoding = Encoding.UTF8;
             try
             {
                 info = null;
-                server = Process.Start(psi);
-                server.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log(e.Data); };
-                server.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log("[stderr] " + e.Data); };
-                server.BeginOutputReadLine();
-                server.BeginErrorReadLine();
-                Log("啟動伺服器 " + Path.GetFileName(exe) + " pid=" + server.Id);
+                server = LaunchServer(exe);
             }
             catch (Exception ex)
             {
@@ -315,9 +375,265 @@ namespace MyClass
             }
         }
 
+        private Process LaunchServer(string exe)
+        {
+            ProcessStartInfo psi = new ProcessStartInfo(exe, "--background");
+            psi.WorkingDirectory = baseDir;
+            psi.UseShellExecute = false;
+            psi.CreateNoWindow = true;
+            psi.RedirectStandardOutput = true;
+            psi.RedirectStandardError = true;
+            psi.StandardOutputEncoding = Encoding.UTF8;
+            psi.StandardErrorEncoding = Encoding.UTF8;
+            psi.EnvironmentVariables["MYCLASS_TRAY_UPDATER"] = "1"; // 告訴伺服器：這個托盤會替換新版（src/selfUpdate.ts）
+            Process p = Process.Start(psi);
+            p.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log(e.Data); };
+            p.ErrorDataReceived += delegate(object s, DataReceivedEventArgs e) { if (e.Data != null) Log("[stderr] " + e.Data); };
+            p.BeginOutputReadLine();
+            p.BeginErrorReadLine();
+            Log("啟動伺服器 " + Path.GetFileName(exe) + " pid=" + p.Id);
+            return p;
+        }
+
+        // ------------------------------------------------------------ 更新
+
+        private void OnUi(Action action)
+        {
+            lock (uiQueue) uiQueue.Enqueue(action);
+        }
+
+        private void RunUiQueue()
+        {
+            while (true)
+            {
+                Action action;
+                lock (uiQueue)
+                {
+                    if (uiQueue.Count == 0) return;
+                    action = uiQueue.Dequeue();
+                }
+                action();
+            }
+        }
+
+        /// <summary>托盤啟動時：上次更新途中被中斷就換回舊版，並清掉留下的檔案。</summary>
+        private void RecoverUpdate()
+        {
+            try
+            {
+                if (updater.WasInterrupted())
+                {
+                    Log("上次更新沒有完成，換回原本的版本");
+                    Runtime.StopServer(baseDir);
+                    updater.Rollback();
+                }
+                else updater.Cleanup();
+            }
+            catch (Exception ex) { Log("還原更新失敗：" + ex.Message); }
+        }
+
+        /// <summary>向伺服器詢問有沒有新版本；下載中改為每 2 秒問一次以更新進度。</summary>
+        private void PollUpdate()
+        {
+            if (info == null || polling || DateTime.Now < nextPoll) return;
+            polling = true;
+            nextPoll = DateTime.Now.AddSeconds(installing ? 2 : 60);
+            RuntimeInfo target = info;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string json = Runtime.CallUpdate(target, null);
+                OnUi(delegate
+                {
+                    polling = false;
+                    if (json != null && !updating) OnUpdateInfo(json);
+                });
+            });
+        }
+
+        private static string JsonText(string json, string key)
+        {
+            return Regex.Match(json, "\"" + key + "\"\\s*:\\s*\"([^\"]*)\"").Groups[1].Value;
+        }
+
+        private void OnUpdateInfo(string json)
+        {
+            string phase = JsonText(json, "phase");
+            availableVersion = JsonText(json, "version");
+            canInstall = json.Contains("\"can_install\":true");
+            bool notify = json.Contains("\"notify\":true");
+
+            if (phase == "downloading" || phase == "extracting" || phase == "restarting")
+            {
+                installing = true;
+                string percent = Regex.Match(json, "\"percent\"\\s*:\\s*(\\d+)").Groups[1].Value;
+                tray.Text = phase == "downloading" ? "MyClass 下載更新中 " + percent + "%" : "MyClass 準備更新中…";
+            }
+            else if (installing)
+            {
+                installing = false;
+                tray.Text = "MyClass 執行中（埠 " + info.Port + "）";
+                string error = JsonText(json, "error");
+                if (error != "") tray.ShowBalloonTip(6000, "MyClass 更新失敗", error, ToolTipIcon.Warning);
+            }
+
+            updateItem.Visible = availableVersion != "" && !installing;
+            updateItem.Text = "🆕 更新到 v" + availableVersion + "…";
+            if (notify && !installing && availableVersion != "" && notifiedVersion != availableVersion)
+            {
+                notifiedVersion = availableVersion;
+                balloonIsUpdate = true;
+                tray.ShowBalloonTip(10000, "MyClass 有新版本 v" + availableVersion, "按這裡更新，或在圖示上按右鍵選「更新」。", ToolTipIcon.Info);
+            }
+        }
+
+        /// <summary>取得使用者同意後才開始下載；不能自動更新時開啟網頁看手動步驟。</summary>
+        private void AskUpdate()
+        {
+            balloonIsUpdate = false;
+            if (info == null || availableVersion == "" || installing || updating) return;
+            if (!canInstall) { OpenApp(); return; }
+            string version = availableVersion;
+            DialogResult answer = MessageBox.Show(
+                "要更新到 MyClass v" + version + " 嗎？\n\n" +
+                "• 會自動下載並替換程式，班級、學生與成績資料都會保留。\n" +
+                "• 下載完成後 MyClass 會重新啟動，老師和學生會短暫斷線，請避開上課時間。",
+                "MyClass 更新", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes || info == null) return;
+            RuntimeInfo target = info;
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string result = Runtime.CallUpdate(target, "{\"version\":\"" + version + "\"}");
+                OnUi(delegate
+                {
+                    if (result == null)
+                    {
+                        tray.ShowBalloonTip(5000, "MyClass", "目前無法更新，請開啟 MyClass 查看。", ToolTipIcon.Warning);
+                        return;
+                    }
+                    installing = true;
+                    updateItem.Visible = false;
+                    nextPoll = DateTime.MinValue;
+                });
+            });
+        }
+
+        /// <summary>伺服器已備妥新版：關閉伺服器、替換、確認新版能啟動；失敗就換回舊版。</summary>
+        private void BeginApply(string version)
+        {
+            updating = true;
+            updateItem.Visible = false;
+            tray.Text = "MyClass 正在更新…";
+            tray.ShowBalloonTip(5000, "MyClass", "正在更新到 v" + version + "，完成後會自動重新啟動，請不要關機。", ToolTipIcon.Info);
+            Thread t = new Thread((ThreadStart)delegate
+            {
+                bool ok = false;
+                try
+                {
+                    Log("開始替換為 v" + version);
+                    Runtime.StopServer(baseDir);
+                    updater.Swap();
+                    ok = VerifyNewServer();
+                    if (!ok) Log("新版無法正常啟動");
+                }
+                catch (Exception ex) { Log("替換失敗：" + ex.Message); }
+
+                if (ok)
+                {
+                    try
+                    {
+                        Runtime.StopServer(baseDir);
+                        updater.Commit(selfPath);
+                    }
+                    catch (Exception ex) { ok = false; Log("完成更新時發生錯誤：" + ex.Message); }
+                }
+                if (!ok)
+                {
+                    try { Runtime.StopServer(baseDir); updater.Rollback(); Log("已換回原本的版本"); }
+                    catch (Exception ex) { Log("換回舊版失敗：" + ex.Message); }
+                }
+                updater.WriteResult(ok, version);
+                OnUi(delegate { FinishApply(ok, version); });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private bool VerifyNewServer()
+        {
+            string exe = Updater.FindServer(Path.Combine(baseDir, "system"));
+            if (exe == null) return false;
+            Process p = LaunchServer(exe);
+            bool healthy = false;
+            for (int i = 0; i < 240 && !healthy; i++) // 最多 2 分鐘：資料庫較大時，升級前備份需要時間
+            {
+                Thread.Sleep(500);
+                if (p.HasExited) return false;
+                RuntimeInfo r = Runtime.Read(baseDir);
+                healthy = r != null && r.Pid == p.Id && Runtime.IsHealthy(r);
+            }
+            if (!healthy)
+            {
+                // 還沒寫出 runtime.json 的伺服器，StopServer 找不到，要在這裡結束
+                try { p.Kill(); p.WaitForExit(5000); } catch { }
+                return false;
+            }
+            Thread.Sleep(3000);
+            return !p.HasExited;
+        }
+
+        private void FinishApply(bool ok, string version)
+        {
+            if (ok)
+            {
+                Log("更新到 v" + version + " 完成，重新啟動托盤");
+                try
+                {
+                    Program.ReleaseMutex();
+                    ProcessStartInfo psi = new ProcessStartInfo(selfPath, "--autostart");
+                    psi.WorkingDirectory = baseDir;
+                    psi.UseShellExecute = false;
+                    Process.Start(psi);
+                    quitting = true;
+                    timer.Stop();
+                    tray.Visible = false;
+                    tray.Dispose();
+                    ExitThread();
+                    return;
+                }
+                catch (Exception ex) { Log("新的托盤無法啟動，沿用目前的：" + ex.Message); }
+            }
+            info = null;
+            server = null;
+            installing = false;
+            firstOpenDone = true;
+            restartCount = 0;
+            notifiedVersion = version;
+            nextPoll = DateTime.Now.AddSeconds(60);
+            updating = false;
+            StartServer();
+            if (!ok) tray.ShowBalloonTip(8000, "MyClass 更新失敗", "已自動換回原本的版本，資料不受影響。可從選單「開啟執行記錄」查看原因。", ToolTipIcon.Warning);
+        }
+
+        /// <summary>更新進行中不能結束或重新啟動，以免檔案換到一半。</summary>
+        private bool BlockedByUpdate()
+        {
+            if (!updating) return false;
+            tray.ShowBalloonTip(3000, "MyClass", "正在更新，請稍候約一分鐘。", ToolTipIcon.Info);
+            return true;
+        }
+
         private void Tick()
         {
-            if (quitting) return;
+            RunUiQueue();
+            if (quitting || updating) return;
+
+            string ready = updater.ReadyVersion();
+            if (ready != null && info != null)
+            {
+                BeginApply(ready);
+                return;
+            }
+            PollUpdate();
 
             if (info == null)
             {
@@ -435,6 +751,7 @@ namespace MyClass
 
         private void RestartServer()
         {
+            if (BlockedByUpdate()) return;
             Log("使用者要求重新啟動伺服器");
             quitting = true;
             Runtime.StopServer(baseDir);
@@ -448,6 +765,7 @@ namespace MyClass
 
         private void Quit()
         {
+            if (BlockedByUpdate()) return;
             quitting = true;
             timer.Stop();
             tray.Text = "MyClass 正在結束…";

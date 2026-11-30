@@ -1,4 +1,5 @@
-// 新版本偵測：定期向 GitHub 詢問「最新發佈的版本」，只通知、不自動下載或更換程式。
+// 新版本偵測：定期向 GitHub 詢問「最新發佈的版本」，這裡只負責查詢與通知；
+// 老師同意後的下載與安裝在 src/selfUpdate.ts。
 //
 // 隱私：只送出一個不帶任何資料的 GET（沒有班級、學生、教師、機器識別資訊，只有固定的 User-Agent）。
 // 預設每 12 小時最多查一次，結果存在 system_settings；可在「設定 ➔ 密碼與連線」關閉，
@@ -10,7 +11,7 @@ import path from "path";
 import { prisma } from "./db";
 import { getBundleDir, getExeDir } from "./paths";
 
-const REPO = (process.env.MYCLASS_UPDATE_REPO || "sepal1111/MyClass").trim();
+export const REPO = (process.env.MYCLASS_UPDATE_REPO || "sepal1111/MyClass").trim();
 const API_BASE = `https://api.github.com/repos/${REPO}`;
 const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
 
@@ -26,6 +27,7 @@ export interface ReleaseAsset {
   name: string;
   url: string; // browser_download_url（一定是 https://github.com/ 開頭）
   size: number; // bytes
+  digest?: string | null; // GitHub 提供的 "sha256:…"，一鍵更新用來驗證（舊版快取沒有這欄）
 }
 
 export interface LatestRelease {
@@ -193,7 +195,7 @@ async function getJson(url: string): Promise<{ status: number; json: unknown }> 
 }
 
 /** 先看 GitHub「Releases」的最新正式版；沒有任何 Release 時，退而求其次取 tag 中版本最大的。 */
-async function fetchLatestRelease(): Promise<LatestRelease | null> {
+export async function fetchLatestRelease(): Promise<LatestRelease | null> {
   const rel = await getJson(`${API_BASE}/releases/latest`);
   if (rel.status === 200 && rel.json && typeof rel.json === "object") {
     const r = rel.json as Record<string, unknown>;
@@ -208,7 +210,7 @@ async function fetchLatestRelease(): Promise<LatestRelease | null> {
         published_at: typeof r.published_at === "string" ? r.published_at : null,
         assets: (Array.isArray(r.assets) ? (r.assets as Record<string, unknown>[]) : [])
           .filter((a) => typeof a.browser_download_url === "string" && a.browser_download_url.startsWith("https://github.com/"))
-          .map((a) => ({ name: String(a.name ?? ""), url: String(a.browser_download_url), size: Number(a.size) || 0 })),
+          .map((a) => ({ name: String(a.name ?? ""), url: String(a.browser_download_url), size: Number(a.size) || 0, digest: typeof a.digest === "string" ? a.digest : null })),
       };
     }
   }

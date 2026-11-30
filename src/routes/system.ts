@@ -20,6 +20,7 @@ import {
 } from "../middleware/auth";
 import { autoCatch } from "../asyncRoute";
 import { dismissVersion, getUpdateStatus, runUpdateCheck, setUpdateCheckEnabled } from "../updateCheck";
+import { startSelfUpdate, withSelfUpdate } from "../selfUpdate";
 import { getLocalIp } from "../utils/network";
 import { isLocalRequest } from "../middleware/localOnly";
 import { loginBlockedSeconds, recordLoginFailure, recordLoginSuccess } from "../middleware/loginThrottle";
@@ -181,15 +182,15 @@ systemRouter.post("/reset_password_prefix", async (req, res) => {
   res.json({ success: true, message: `密碼字頭已成功恢復為預設『${DEFAULT_PASSWORD_PREFIX}』！今日密碼為：${DEFAULT_PASSWORD_PREFIX}${todayMmdd}，登入後須立即修改字頭。` });
 });
 
-// --- 新版本偵測（只通知，不自動更新；見 src/updateCheck.ts）---
+// --- 新版本偵測（src/updateCheck.ts）與一鍵更新（src/selfUpdate.ts，老師同意才會執行）---
 
-systemRouter.get("/update_status", requireAuth, async (_req, res) => {
-  res.json(await getUpdateStatus());
+systemRouter.get("/update_status", requireAuth, async (req, res) => {
+  res.json(withSelfUpdate(req, await getUpdateStatus()));
 });
 
 // 老師按「立即檢查」：向 GitHub 查一次（最短間隔 30 秒）
-systemRouter.post("/update_check", requireAuth, async (_req, res) => {
-  res.json(await runUpdateCheck({ force: true }));
+systemRouter.post("/update_check", requireAuth, async (req, res) => {
+  res.json(withSelfUpdate(req, await runUpdateCheck({ force: true })));
 });
 
 // 「略過此版本」：該版本不再顯示提示，出現更新的版本時才會再提醒
@@ -199,7 +200,7 @@ systemRouter.post("/update_dismiss", requireAuth, async (req, res) => {
     res.status(400).json({ detail: "缺少版本號" });
     return;
   }
-  res.json(await dismissVersion(version));
+  res.json(withSelfUpdate(req, await dismissVersion(version)));
 });
 
 systemRouter.post("/update_settings", requireAuth, async (req, res) => {
@@ -207,7 +208,21 @@ systemRouter.post("/update_settings", requireAuth, async (req, res) => {
     res.status(400).json({ detail: "enabled 必須是 true 或 false" });
     return;
   }
-  res.json(await setUpdateCheckEnabled(req.body.enabled));
+  res.json(withSelfUpdate(req, await setUpdateCheckEnabled(req.body.enabled)));
+});
+
+// 老師按「立即更新」：會重新啟動伺服器，所以只接受教師本機
+systemRouter.post("/update_install", requireAuth, async (req, res) => {
+  if (!isLocalRequest(req)) {
+    res.status(403).json({ detail: "只能在執行 MyClass 的電腦上更新。" });
+    return;
+  }
+  const problem = await startSelfUpdate(typeof req.body?.version === "string" ? req.body.version.trim() : "");
+  if (problem) {
+    res.status(409).json({ detail: problem });
+    return;
+  }
+  res.json(withSelfUpdate(req, await getUpdateStatus()));
 });
 
 // --- Logo & Favicon 自訂替換支援 ---
