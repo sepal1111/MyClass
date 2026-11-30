@@ -54,7 +54,7 @@
 
   function build() {
     if (wrap) return;
-    const anchor = document.getElementById('btn-toggle-lang');
+    const anchor = document.getElementById('header-menu');
     if (!anchor || !anchor.parentNode) return;
     injectStyle();
     wrap = document.createElement('div');

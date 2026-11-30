@@ -58,10 +58,16 @@
       </select>
       <button id="btn-add-course" class="btn-icon" title="新增課程" data-i18n-title="btn_add_course">➕</button>
       <button id="btn-delete-course" class="btn-icon danger-icon" title="刪除目前班級" data-i18n-title="btn_delete_course" style="color: var(--accent-negative);">🗑️</button>
-      <button id="btn-toggle-lang" class="btn btn-secondary btn-lang-toggle" title="切換語系 / Switch Language" style="font-size: 0.85rem; padding: 6px 10px; gap: 4px;">🌐 繁中 / EN</button>
-      <button id="btn-toggle-name-mode" class="btn btn-secondary btn-name-mode-toggle" title="切換姓名顯示 (中文/英文)" style="font-size: 0.85rem; padding: 6px 10px; gap: 4px;">👤 姓名: 中文</button>
-      <a href="/guide" target="_blank" class="btn btn-secondary" title="教師操作說明與使用手冊" style="text-decoration: none; font-size: 0.85rem; padding: 6px 10px; gap: 4px; display: inline-flex; align-items: center;" data-i18n="btn_guide">📖 操作說明</a>
-      <button id="btn-logout" class="btn btn-secondary" title="登出系統" style="font-size: 0.85rem; padding: 6px 10px; gap: 4px;" data-i18n="btn_logout">🚪 登出</button>
+      <!-- 不常用的功能（語系、姓名顯示、操作說明）與登出收在同一個選單 -->
+      <div class="header-menu" id="header-menu">
+        <button type="button" id="btn-header-menu" class="btn btn-secondary" aria-haspopup="true" aria-expanded="false" aria-controls="header-menu-panel" style="font-size: 0.85rem; padding: 6px 10px; gap: 4px; white-space: nowrap;" data-i18n="btn_header_menu">☰ 更多</button>
+        <div class="header-menu-panel" id="header-menu-panel">
+          <button type="button" id="btn-toggle-lang" class="header-menu-item btn-lang-toggle" title="切換語系 / Switch Language" data-i18n-title="lang_switch_title">🌐 繁中 / EN</button>
+          <button type="button" id="btn-toggle-name-mode" class="header-menu-item btn-name-mode-toggle" title="切換姓名顯示 (中文/英文)">👤 姓名: 中文</button>
+          <a href="/guide" target="_blank" class="header-menu-item" data-i18n="btn_guide">📖 操作說明</a>
+          <button type="button" id="btn-logout" class="header-menu-item header-menu-logout" data-i18n="btn_logout">🚪 登出</button>
+        </div>
+      </div>
     </div>
   </header>
 

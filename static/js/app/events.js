@@ -36,6 +36,30 @@ function initEventListeners() {
     btn.addEventListener('click', showQRModal);
   });
 
+  // 頁首「更多」選單：點選項目、點其他地方或按 Esc 就收起
+  const headerMenu = document.getElementById('header-menu');
+  const btnHeaderMenu = document.getElementById('btn-header-menu');
+  if (headerMenu && btnHeaderMenu) {
+    const setHeaderMenu = (open) => {
+      headerMenu.classList.toggle('open', open);
+      btnHeaderMenu.setAttribute('aria-expanded', String(open));
+    };
+    btnHeaderMenu.addEventListener('click', () => setHeaderMenu(!headerMenu.classList.contains('open')));
+    document.getElementById('header-menu-panel').addEventListener('click', (e) => {
+      if (e.target.closest('.header-menu-item')) setHeaderMenu(false);
+    });
+    // 用 capture：其他按鈕（如通知鈴鐺）會 stopPropagation
+    document.addEventListener('click', (e) => {
+      if (!headerMenu.contains(e.target)) setHeaderMenu(false);
+    }, true);
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !headerMenu.classList.contains('open')) return;
+      const focusInside = headerMenu.contains(document.activeElement);
+      setHeaderMenu(false);
+      if (focusInside) btnHeaderMenu.focus();
+    });
+  }
+
   const btnToggleLang = document.getElementById('btn-toggle-lang');
   if (btnToggleLang) {
     btnToggleLang.addEventListener('click', () => {
