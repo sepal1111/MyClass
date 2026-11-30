@@ -2,7 +2,7 @@
 // 老師同意後的下載與安裝在 src/selfUpdate.ts。
 //
 // 隱私：只送出一個不帶任何資料的 GET（沒有班級、學生、教師、機器識別資訊，只有固定的 User-Agent）。
-// 預設每 12 小時最多查一次，結果存在 system_settings；可在「設定 ➔ 密碼與連線」關閉，
+// 每次啟動查一次，之後最多每 3 小時查一次，結果存在 system_settings；可在「設定 ➔ 密碼與連線」關閉，
 // 或用環境變數 MYCLASS_NO_UPDATE_CHECK=1 強制關閉。查詢失敗一律靜默（學校網路常擋外部連線）。
 //
 // 目前版本：打包版由建置時寫入的 system/version.json 取得；開發模式沒有版本，整個功能不啟動。
@@ -15,8 +15,11 @@ export const REPO = (process.env.MYCLASS_UPDATE_REPO || "sepal1111/MyClass").tri
 const API_BASE = `https://api.github.com/repos/${REPO}`;
 const RELEASES_PAGE = `https://github.com/${REPO}/releases`;
 
-const AUTO_INTERVAL_OK_MS = 12 * 60 * 60 * 1000; // 上次成功：12 小時後才再查
-const AUTO_INTERVAL_FAIL_MS = 60 * 60 * 1000; // 上次失敗：1 小時後再試
+const AUTO_INTERVAL_OK_MS = 3 * 60 * 60 * 1000; // 上次成功：3 小時後才再查
+const AUTO_INTERVAL_FAIL_MS = 10 * 60 * 1000; // 上次失敗（例如剛開機網路還沒通）：10 分鐘後再試
+const TICK_MS = 10 * 60 * 1000; // 多久看一次「是否到了該查的時間」
+const STARTUP_DELAY_MS = 3 * 1000;
+const STARTUP_MIN_INTERVAL_MS = 60 * 1000; // 啟動時一定會查，只避免短時間反覆重啟時一直查
 const MANUAL_MIN_INTERVAL_MS = 30 * 1000; // 手動「立即檢查」最短間隔，避免連按
 const FETCH_TIMEOUT_MS = 8000;
 const NOTES_MAX_CHARS = 1500;
@@ -239,8 +242,15 @@ export async function fetchLatestRelease(): Promise<LatestRelease | null> {
 
 let inFlight: Promise<UpdateStatus> | null = null;
 
-/** 執行一次檢查。`force`＝老師按「立即檢查」（不受 12 小時限制，但最短間隔 30 秒）。 */
-export function runUpdateCheck(opts: { force?: boolean } = {}): Promise<UpdateStatus> {
+/** 距離上次查詢要超過多久才會再查。啟動與老師按「立即檢查」不受 3 小時限制。 */
+export function requiredInterval(trigger: "auto" | "startup" | "manual", lastOk: boolean | null): number {
+  if (trigger === "manual") return MANUAL_MIN_INTERVAL_MS;
+  if (trigger === "startup") return STARTUP_MIN_INTERVAL_MS;
+  return lastOk === false ? AUTO_INTERVAL_FAIL_MS : AUTO_INTERVAL_OK_MS;
+}
+
+/** 執行一次檢查。`force`＝老師按「立即檢查」（最短間隔 30 秒）；`startup`＝剛啟動。 */
+export function runUpdateCheck(opts: { force?: boolean; startup?: boolean } = {}): Promise<UpdateStatus> {
   if (inFlight) return inFlight;
   inFlight = (async () => {
     try {
@@ -248,12 +258,9 @@ export function runUpdateCheck(opts: { force?: boolean } = {}): Promise<UpdateSt
       if (!status.enabled || !status.current_version) return status;
 
       const sinceLast = status.checked_at ? Date.now() - new Date(status.checked_at).getTime() : Infinity;
-      const needed = opts.force
-        ? MANUAL_MIN_INTERVAL_MS
-        : status.last_ok === false
-          ? AUTO_INTERVAL_FAIL_MS
-          : AUTO_INTERVAL_OK_MS;
-      if (sinceLast < needed) return status;
+      const needed = requiredInterval(opts.force ? "manual" : opts.startup ? "startup" : "auto", status.last_ok);
+      // sinceLast 為負＝電腦時間曾被調快再調回來，直接查
+      if (sinceLast >= 0 && sinceLast < needed) return status;
 
       await setSetting(KEY.attemptAt, String(Date.now()));
       try {
@@ -282,9 +289,9 @@ export async function dismissVersion(version: string): Promise<UpdateStatus> {
   return getUpdateStatus();
 }
 
-/** 啟動後延遲查一次，之後每小時檢查是否到了該查的時間（實際間隔由 runUpdateCheck 控制）。 */
+/** 啟動後馬上查一次（不管上次何時查過），之後每 10 分鐘檢查是否到了該查的時間（實際間隔由 runUpdateCheck 控制）。 */
 export function startUpdateChecker(): void {
   if (!getCurrentVersion() || envDisabled()) return;
-  setTimeout(() => void runUpdateCheck(), 20 * 1000).unref();
-  setInterval(() => void runUpdateCheck(), 60 * 60 * 1000).unref();
+  setTimeout(() => void runUpdateCheck({ startup: true }), STARTUP_DELAY_MS).unref();
+  setInterval(() => void runUpdateCheck(), TICK_MS).unref();
 }

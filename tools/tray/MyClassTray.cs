@@ -437,7 +437,7 @@ namespace MyClass
         {
             if (info == null || polling || DateTime.Now < nextPoll) return;
             polling = true;
-            nextPoll = DateTime.Now.AddSeconds(installing ? 2 : 60);
+            nextPoll = DateTime.Now.AddSeconds(installing ? 2 : 10);
             RuntimeInfo target = info;
             ThreadPool.QueueUserWorkItem(delegate
             {

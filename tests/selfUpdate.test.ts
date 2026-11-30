@@ -7,6 +7,7 @@ import fs from "fs";
 import os from "os";
 import path from "path";
 import { checkExtractedPackage, downloadVerified, isGitHubDownloadHost, isReleaseAssetUrl, parseSha256Digest } from "../src/utils/updatePackage";
+import { requiredInterval } from "../src/updateCheck";
 import { request, startTestServer, type TestServer } from "./helpers/server";
 
 const REPO = "sepal1111/MyClass";
@@ -17,6 +18,16 @@ before(() => {
   tmp = fs.mkdtempSync(path.join(os.tmpdir(), "myclass-update-test-"));
 });
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+describe("查詢新版本的時機", () => {
+  test("重新啟動不受先前查詢的限制", () => {
+    for (const lastOk of [true, false, null]) assert.ok(requiredInterval("startup", lastOk) <= 60_000);
+  });
+  test("背景查詢 3 小時一次，失敗時 10 分鐘後再試", () => {
+    assert.equal(requiredInterval("auto", true), 3 * 60 * 60 * 1000);
+    assert.equal(requiredInterval("auto", false), 10 * 60 * 1000);
+  });
+});
 
 describe("更新檔來源", () => {
   test("只接受本專案的 Release 附件", () => {

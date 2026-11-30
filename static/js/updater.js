@@ -16,7 +16,8 @@
   let bannerClosedThisSession = false;
   let watching = false; // 正在顯示更新進度
 
-  const POLL_MS = 30 * 60 * 1000; // 頁面開著時，每 30 分鐘看一次有沒有新版本
+  const POLL_MS = 5 * 60 * 1000; // 頁面開著時，每 5 分鐘向本機伺服器看一次有沒有新版本
+  const EARLY_POLL_MS = [10 * 1000, 30 * 1000]; // 伺服器剛啟動時查詢還沒完成，開頁後很快再看兩次
   const RESTART_TIMEOUT_MS = 5 * 60 * 1000;
 
   async function load() {
@@ -430,7 +431,11 @@
       bindCard();
       load();
       announceUpdated();
-      if (!pollTimer) pollTimer = setInterval(() => { if (!watching) load(); }, POLL_MS);
+      if (!pollTimer) {
+        const poll = () => { if (!watching) load(); };
+        EARLY_POLL_MS.forEach((ms) => setTimeout(poll, ms));
+        pollTimer = setInterval(poll, POLL_MS);
+      }
     },
     refresh: load,
   };
